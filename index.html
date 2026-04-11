@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Contas PRO">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Controle de Contas PRO</title>
+
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;margin:0;background:#0f0f10;color:#fff;font-size:80%}
+header{padding:8px;font-size:15px;font-weight:bold}
+.container{padding:8px}
+.card{background:#1a1a1c;border-radius:12px;padding:8px;margin-bottom:8px;border:0.5px solid #2e2e30}
+.section{margin-top:4px;padding:4px;background:#121214;border-radius:8px;border:0.5px solid #222}
+.section-header{display:flex;justify-content:space-between;align-items:center}
+.add-btn{cursor:pointer;width:18px;height:18px;border-radius:50%;border:1px solid #333;display:flex;align-items:center;justify-content:center;font-size:12px;color:#666;line-height:1;flex-shrink:0}
+
+.item{
+display:flex;
+justify-content:space-between;
+margin:1px 0;
+align-items:center;
+padding:3px 5px;
+border-radius:6px
+}
+
+.item:active{background:#2a2a2c}
+.item{transition:transform 0.12s ease}
+.total{margin-top:2px;font-weight:bold}
+
+input,button{
+width:100%;
+margin:2px 0;
+padding:4px;
+border-radius:6px;
+border:none;
+font-size:12px
+}
+
+button{background:#fff;color:#000;font-weight:bold}
+.small{font-size:9px;opacity:.7}
+
+.delete-text{
+color:#ff4d4d;
+font-size:9px;
+margin-top:2px;
+cursor:pointer
+}
+
+.account-header{cursor:pointer}
+.arrow{margin-left:4px;font-size:10px;cursor:pointer}
+
+input[type="color"]{
+width:24px;
+height:24px;
+border-radius:50%;
+border:none
+}
+</style>
+</head>
+
+<body>
+<header contenteditable="true" id="title"></header>
+<div class="container">
+
+<!-- NOVA CONTA -->
+<div class="card">
+  <div class="section-header" onclick="toggleAccountForm()">
+    <strong>Nova Conta</strong>
+    <span id="toggleIcon">+</span>
+  </div>
+  <div id="accountForm" style="display:none">
+    <div style="display:flex;gap:6px">
+      <input id="accountName" placeholder="Nova conta" />
+      <input id="accountColor" type="color" value="#ffffff" />
+    </div>
+    <button onclick="addAccount()">Adicionar</button>
+  </div>
+</div>
+
+<!-- SALDO -->
+<div class="card" onclick="toggleSalarioForm()">
+  <div id="saldoDisplay"></div>
+  <div id="salarioForm" style="display:none;margin-top:6px">
+    <input id="salarioInput" inputmode="decimal" placeholder="Digite seu salário" onclick="event.stopPropagation()" />
+    <button onclick="event.stopPropagation(); saveSalario()">Salvar</button>
+  </div>
+</div>
+
+<div id="accounts"></div>
+<div id="grandTotal" class="card"></div>
+
+</div>
+
+<script>
+let data = JSON.parse(localStorage.getItem('financeAppPRO')) || [];
+let salario = parseFloat(localStorage.getItem('salario')) || 0;
+let dragIndex = null;
+let isDragging = false;
+
+let titleSaved = localStorage.getItem('appTitle') || 'Meu Controle';
+const titleEl = document.getElementById('title');
+titleEl.innerText = titleSaved;
+titleEl.onblur = () => localStorage.setItem('appTitle', titleEl.innerText);
+
+// ESCAPE para caracteres especiais
+function esc(str){
+  return String(str||'')
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
+
+function save(){ localStorage.setItem('financeAppPRO', JSON.stringify(data)); }
+function brl(v){ return v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
+function parseValue(v){ return parseFloat(String(v).replace(',','.'))||0; }
+
+// NOVA CONTA
+function toggleAccountForm(){
+  let f = document.getElementById('accountForm');
+  let icon = document.getElementById('toggleIcon');
+  if(f.style.display==='none'){ f.style.display='block'; icon.innerText='−'; }
+  else{ f.style.display='none'; icon.innerText='+'; }
+}
+
+// SALDO
+function toggleSalarioForm(){
+  let f = document.getElementById('salarioForm');
+  let inp = document.getElementById('salarioInput');
+  if(f.style.display==='none'){
+    f.style.display='block';
+    inp.value = salario || '';
+    inp.focus();
+  } else {
+    f.style.display='none';
+  }
+}
+
+function saveSalario(){
+  salario = parseValue(document.getElementById('salarioInput').value);
+  localStorage.setItem('salario', salario);
+  document.getElementById('salarioForm').style.display='none';
+  renderSaldo(calcGrand());
+}
+
+function calcGrand(){
+  let grand = 0;
+  data.forEach(acc => {
+    acc.sections.forEach(sec => {
+      sec.items.forEach(it => { grand += it.value; });
+    });
+  });
+  return grand;
+}
+
+function renderSaldo(grand){
+  let resultado = salario - grand;
+  let resColor = resultado > 0 ? '#4caf50' : resultado < 0 ? '#ff4d4d' : '#ffffff';
+  document.getElementById('saldoDisplay').innerHTML =
+    `<span style="font-weight:bold">Saldo: </span>` +
+    `<span style="color:#4caf50">${brl(salario)}</span>` +
+    ` - ` +
+    `<span style="color:#ff4d4d">${brl(grand)}</span>` +
+    ` = ` +
+    `<span style="color:${resColor};font-weight:bold">${brl(resultado)}</span>`;
+}
+
+// CONTAS
+function defaultSections(){ return [
+  {name:'Contas Recorrentes', items:[]},
+  {name:'Contas Parceladas',  items:[]},
+  {name:'Gastos Diversos',    items:[]}
+];}
+
+function addAccount(){
+  let name  = document.getElementById('accountName').value.trim();
+  let color = document.getElementById('accountColor').value || '#ffffff';
+  if(!name){ alert('Digite um nome'); return; }
+  data.push({ name, color, sections:defaultSections(), editing:null, showForm:{}, editingAccount:false, showClear:{}, collapsed:false });
+  document.getElementById('accountName').value = '';
+  save(); render();
+}
+
+function toggleCollapse(ai){ data[ai].collapsed = !data[ai].collapsed; save(); render(); }
+function toggleAccountEdit(ai){ data[ai].editingAccount = !data[ai].editingAccount; render(); }
+function deleteAccount(ai){ data.splice(ai,1); save(); render(); }
+function toggleForm(ai,si){ data[ai].showForm[si] = !data[ai].showForm[si]; data[ai].editing = null; render(); }
+function startEdit(ai,si,ii){ data[ai].editing = {si,ii}; render(); }
+
+function toggleClear(ai,si){
+  if(!data[ai].showClear) data[ai].showClear = {};
+  data[ai].showClear[si] = !data[ai].showClear[si];
+  render();
+}
+
+function clearSection(ai,si){
+  if(confirm('Deseja limpar todos os itens dessa seção?')){
+    data[ai].sections[si].items = [];
+    save(); render();
+  }
+}
+
+function nextParcela(ai,si,ii){
+  let item = data[ai].sections[si].items[ii];
+  if(item.parcelas && item.atual < item.parcelas){ item.atual++; }
+  save(); render();
+}
+
+function saveItem(ai,si,ii=null){
+  let name  = document.getElementById(`name-${ai}-${si}`).value;
+  let value = parseValue(document.getElementById(`value-${ai}-${si}`).value);
+  let due = null, parcelas = null;
+
+  if(data[ai].sections[si].name === 'Contas Recorrentes'){
+    due = document.getElementById(`due-${ai}-${si}`).value;
+  }
+  if(data[ai].sections[si].name === 'Contas Parceladas'){
+    parcelas = parseInt(document.getElementById(`parc-${ai}-${si}`)?.value) || (ii!==null ? data[ai].sections[si].items[ii].parcelas : 1);
+  }
+
+  if(!name || !value) return;
+
+  if(ii !== null){
+    let it = data[ai].sections[si].items[ii];
+    it.name = name; it.value = value; it.due = due;
+    if(parcelas) it.parcelas = parcelas;
+  } else {
+    data[ai].sections[si].items.push({name, value, due, parcelas, atual:1});
+  }
+
+  data[ai].showForm[si] = false;
+  data[ai].editing = null;
+  save(); render();
+}
+
+function deleteItem(ai,si,ii){ data[ai].sections[si].items.splice(ii,1); save(); render(); }
+
+let lastTap = 0;
+function handleClick(ai,si,ii){
+  const now = Date.now();
+  if(now - lastTap < 300){ startEdit(ai,si,ii); }
+  lastTap = now;
+}
+
+let dragEl = null;
+
+function touchStart(ai,si,ii){
+  dragIndex = {ai,si,ii};
+  isDragging = false;
+  setTimeout(() => {
+    isDragging = true;
+    dragEl = document.querySelector(`[data-ai="${ai}"][data-si="${si}"][data-ii="${ii}"]`);
+    if(dragEl) dragEl.style.opacity = '0.5';
+  }, 150);
+}
+
+function touchMove(e,ai,si){
+  if(!dragIndex || !isDragging) return;
+  e.preventDefault();
+  const touch = e.touches[0];
+  const elements = document.elementsFromPoint(touch.clientX, touch.clientY);
+  const target = elements.find(el => el.classList?.contains('item') && el !== dragEl);
+  if(!target) return;
+  const parent = target.parentNode;
+  const list = Array.from(parent.querySelectorAll('.item'));
+  const newIndex = list.indexOf(target);
+  const arr = data[ai].sections[si].items;
+  if(newIndex >= 0 && newIndex !== dragIndex.ii){
+    const moved = arr.splice(dragIndex.ii,1)[0];
+    arr.splice(newIndex,0,moved);
+    if(newIndex < dragIndex.ii){
+      parent.insertBefore(dragEl, target);
+    } else {
+      parent.insertBefore(dragEl, target.nextSibling);
+    }
+    dragIndex.ii = newIndex;
+  }
+}
+
+function touchEnd(ai,si,ii){
+  if(dragEl){ dragEl.style.opacity = ''; dragEl = null; }
+  if(!isDragging){ handleClick(ai,si,ii); }
+  dragIndex = null;
+  isDragging = false;
+  save();
+}
+
+// RENDER
+function render(){
+  let el = document.getElementById('accounts'); el.innerHTML = '';
+  let grand = 0;
+
+  data.forEach((acc,ai) => {
+    let accTotal = 0;
+    let card = document.createElement('div'); card.className = 'card';
+
+    let header = `<div style="display:flex;justify-content:space-between;align-items:center">
+      <div class='account-header' style="color:${acc.color}" onclick="toggleAccountEdit(${ai})">${esc(acc.name)}</div>
+      <span onclick="toggleCollapse(${ai})" style="cursor:pointer;font-size:11px;color:#555;padding:2px 6px">${acc.collapsed ? '▶' : '▼'}</span>
+    </div>`;
+    if(acc.editingAccount){ header += `<div class='delete-text' onclick='deleteAccount(${ai})'>Excluir conta</div>`; }
+    card.innerHTML = header;
+
+    if(!acc.collapsed){
+    acc.sections.forEach((sec,si) => {
+      let secTotal = 0;
+      let secDiv = document.createElement('div'); secDiv.className = 'section';
+
+      secDiv.innerHTML = `<div class='section-header'>
+        <strong onclick='toggleClear(${ai},${si})'>${esc(sec.name)}</strong>
+        <span class='add-btn' onclick='toggleForm(${ai},${si})'>+</span>
+      </div>`;
+
+      if(acc.showClear && acc.showClear[si]){
+        secDiv.innerHTML += `<div class='delete-text' onclick='clearSection(${ai},${si})'>Limpar</div>`;
+      }
+
+      sec.items.forEach((it,ii) => {
+        secTotal += it.value;
+        let parcelaTxt = '';
+        if(it.parcelas){ let a=String(it.atual).padStart(2,'0'); let t=String(it.parcelas).padStart(2,'0'); parcelaTxt=` (${a}/${t})`; }
+        let dueTxt = (it.due && sec.name==='Contas Recorrentes') ? `<div class='small' style="color:#aaa">dia ${esc(it.due)}</div>` : '';
+
+        if(acc.editing && acc.editing.si===si && acc.editing.ii===ii){
+          secDiv.innerHTML += `<div>
+            <input id='name-${ai}-${si}' value='${esc(it.name)}'>
+            <input id='value-${ai}-${si}' inputmode='decimal' value='${esc(String(it.value))}'>
+            ${sec.name==='Contas Recorrentes' ? `<input id='due-${ai}-${si}' inputmode='numeric' value='${esc(it.due||'')}'>` : ''}
+            ${sec.name==='Contas Parceladas'  ? `<input id='parc-${ai}-${si}' inputmode='numeric' value='${esc(String(it.parcelas||''))}'>` : ''}
+            <button onclick='saveItem(${ai},${si},${ii})'>Salvar</button>
+            <div class='delete-text' onclick='deleteItem(${ai},${si},${ii})'>Excluir</div>
+          </div>`;
+        } else {
+          secDiv.innerHTML += `<div class='item'
+            data-ai='${ai}' data-si='${si}' data-ii='${ii}'
+            ontouchstart='touchStart(${ai},${si},${ii})'
+            ontouchmove='touchMove(event,${ai},${si})'
+            ontouchend='touchEnd(${ai},${si},${ii})'>
+            <span style="color:${acc.color}" onclick='handleClick(${ai},${si},${ii})'>${esc(it.name)}${parcelaTxt}${dueTxt}</span>
+            <span>
+              <span style="color:${acc.color}">${brl(it.value)}</span>
+              ${it.parcelas ? `<span class='arrow' onclick='event.stopPropagation(); nextParcela(${ai},${si},${ii})'>➡️</span>` : ''}
+            </span>
+          </div>`;
+        }
+      });
+
+      if(acc.showForm[si]){
+        secDiv.innerHTML += `<div>
+          <input id='name-${ai}-${si}' placeholder='Descrição'>
+          <input id='value-${ai}-${si}' inputmode='decimal' placeholder='R$'>
+          ${sec.name==='Contas Recorrentes' ? `<input id='due-${ai}-${si}' inputmode='numeric' placeholder='Vencimento'>` : ''}
+          ${sec.name==='Contas Parceladas'  ? `<input id='parc-${ai}-${si}' inputmode='numeric' placeholder='Parcelas'>` : ''}
+          <button onclick='saveItem(${ai},${si})'>Salvar</button>
+        </div>`;
+      }
+
+      secDiv.innerHTML += `<div class='total'>Total: ${brl(secTotal)}</div>`;
+      card.appendChild(secDiv);
+      accTotal += secTotal;
+    });
+
+    card.innerHTML += `<div class='total'>Total Conta: ${brl(accTotal)}</div>`;
+    } // end if(!collapsed)
+    el.appendChild(card);
+    grand += accTotal;
+  });
+
+  document.getElementById('grandTotal').innerHTML = `Total Geral: ${brl(grand)}`;
+  renderSaldo(calcGrand());
+}
+
+render();
+</script>
+</body>
+</html>
